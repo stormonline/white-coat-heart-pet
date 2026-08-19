@@ -1,0 +1,225 @@
+{
+  "formatVersion": 1,
+  "id": "white-coat-heart",
+  "name": "白袍智仔·捧心新版",
+  "description": "默认自然站立并捧着粉红爱心，也会与小猫、小狗和和平鸽互动的白袍智能伙伴。",
+  "canvas": {
+    "width": 192,
+    "height": 208
+  },
+  "defaultAnimation": "heart",
+  "interactionSequence": [
+    "cat-companion",
+    "dog-chase",
+    "peace-dove",
+    "dove-release",
+    "heart-dance",
+    "wave",
+    "jump",
+    "dance",
+    "thinking",
+    "look-around",
+    "busy"
+  ],
+  "animations": {
+    "heart": {
+      "frames": [
+        "emotes/heart.png"
+      ],
+      "durations": [800],
+      "loop": true
+    },
+    "cat-companion": {
+      "frames": [
+        "emotes/cat-companion.png"
+      ],
+      "durations": [1800],
+      "loop": false
+    },
+    "dog-chase": {
+      "frames": [
+        "animations/dog-chase/00.png",
+        "animations/dog-chase/01.png",
+        "animations/dog-chase/02.png",
+        "animations/dog-chase/03.png"
+      ],
+      "durations": [260, 220, 220, 900],
+      "loop": false
+    },
+    "peace-dove": {
+      "frames": [
+        "emotes/peace-dove.png"
+      ],
+      "durations": [1800],
+      "loop": false
+    },
+    "dove-release": {
+      "frames": [
+        "emotes/dove-release.png"
+      ],
+      "durations": [1800],
+      "loop": false
+    },
+    "dance": {
+      "frames": [
+        "animations/dance/00.png",
+        "animations/dance/01.png",
+        "animations/dance/02.png",
+        "animations/dance/03.png",
+        "animations/dance/04.png",
+        "animations/dance/05.png",
+        "animations/dance/06.png",
+        "animations/dance/07.png"
+      ],
+      "durations": [120, 120, 120, 120, 120, 120, 120, 220],
+      "loop": false
+    },
+    "heart-dance": {
+      "frames": [
+        "animations/heart-dance/00.png",
+        "animations/heart-dance/01.png",
+        "animations/heart-dance/02.png",
+        "animations/heart-dance/03.png",
+        "animations/heart-dance/04.png",
+        "animations/heart-dance/05.png",
+        "animations/heart-dance/06.png",
+        "animations/heart-dance/07.png"
+      ],
+      "durations": [120, 120, 120, 120, 120, 120, 120, 220],
+      "loop": false
+    },
+    "wave": {
+      "frames": [
+        "animations/wave/00.png",
+        "animations/wave/01.png",
+        "animations/wave/02.png",
+        "animations/wave/03.png"
+      ],
+      "durations": [140, 140, 140, 280],
+      "loop": false
+    },
+    "jump": {
+      "frames": [
+        "animations/jump/00.png",
+        "animations/jump/01.png",
+        "animations/jump/02.png",
+        "animations/jump/03.png",
+        "animations/jump/04.png"
+      ],
+      "durations": [140, 140, 140, 140, 280],
+      "loop": false
+    },
+    "sad": {
+      "frames": [
+        "animations/sad/00.png",
+        "animations/sad/01.png",
+        "animations/sad/02.png",
+        "animations/sad/03.png",
+        "animations/sad/04.png",
+        "animations/sad/05.png",
+        "animations/sad/06.png",
+        "animations/sad/07.png"
+      ],
+      "durations": [140, 140, 140, 140, 140, 140, 140, 240],
+      "loop": false
+    },
+    "waiting": {
+      "frames": [
+        "animations/waiting/00.png",
+        "animations/waiting/01.png",
+        "animations/waiting/02.png",
+        "animations/waiting/03.png",
+        "animations/waiting/04.png",
+        "animations/waiting/05.png"
+      ],
+      "durations": [150, 150, 150, 150, 150, 260],
+      "loop": false
+    },
+    "busy": {
+      "frames": [
+        "animations/busy/00.png",
+        "animations/busy/01.png",
+        "animations/busy/02.png",
+        "animations/busy/03.png",
+        "animations/busy/04.png",
+        "animations/busy/05.png"
+      ],
+      "durations": [120, 120, 120, 120, 120, 220],
+      "loop": false
+    },
+    "thinking": {
+      "frames": [
+        "animations/thinking/00.png",
+        "animations/thinking/01.png",
+        "animations/thinking/02.png",
+        "animations/thinking/03.png",
+        "animations/thinking/04.png",
+        "animations/thinking/05.png"
+      ],
+      "durations": [150, 150, 150, 150, 150, 280],
+      "loop": false
+    },
+    "look-around": {
+      "frames": [
+        "animations/look-around/00.png",
+        "animations/look-around/01.png",
+        "animations/look-around/02.png",
+        "animations/look-around/03.png",
+        "animations/look-around/04.png",
+        "animations/look-around/05.png",
+        "animations/look-around/06.png",
+        "animations/look-around/07.png"
+      ],
+      "durations": [120, 120, 120, 120, 120, 120, 120, 120],
+      "loop": false
+    },
+    "look-around-back": {
+      "frames": [
+        "animations/look-around-back/00.png",
+        "animations/look-around-back/01.png",
+        "animations/look-around-back/02.png",
+        "animations/look-around-back/03.png",
+        "animations/look-around-back/04.png",
+        "animations/look-around-back/05.png",
+        "animations/look-around-back/06.png",
+        "animations/look-around-back/07.png"
+      ],
+      "durations": [120, 120, 120, 120, 120, 120, 120, 120],
+      "loop": false
+    }
+  },
+  "emotes": {
+    "heart": "emotes/heart.png",
+    "celebrate": "emotes/celebrate.png",
+    "heart-dance": "emotes/heart-dance.png",
+    "wave": "emotes/wave.png",
+    "excited": "emotes/excited.png",
+    "sad": "emotes/sad.png",
+    "please": "emotes/please.png",
+    "focused": "emotes/focused.png",
+    "thinking": "emotes/thinking.png",
+    "laugh": "emotes/laugh.png",
+    "surprised": "emotes/surprised.png",
+    "sleepy": "emotes/sleepy.png",
+    "peace-dove": "emotes/peace-dove.png",
+    "dove-release": "emotes/dove-release.png",
+    "cat-companion": "emotes/cat-companion.png",
+    "dog-chase": "animations/dog-chase/03.png"
+  },
+  "provenance": {
+    "sourcePet": "白袍智仔·捧心新版",
+    "sourcePetId": "baipao-zhizai-heartfront-v2",
+    "sourceSpritesheetSha256": "B712A90BEF6A2A869CA6D6070DFCC0FA72F6CDEB176831A564165470D07BB428",
+    "generatedEmotes": [
+      "laugh",
+      "surprised",
+      "sleepy",
+      "heart-no-rainbow",
+      "peace-dove",
+      "dove-release",
+      "cat-companion",
+      "dog-chase"
+    ],
+    "defaultHeartRedraw": "natural parallel stance, no rainbow"
+  }
+}

@@ -1,0 +1,17 @@
+name: Feature request
+description: 提议一个小而有用的改进
+title: "[Idea] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: 它解决什么问题？你希望怎样使用？
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Smallest useful version
+      description: 描述这个想法最小、最简单的实现。

@@ -1,0 +1,17 @@
+[project]
+name = "white-coat-heart-pet"
+version = "1.0.0"
+description = "A tiny transparent Windows desktop companion that holds a heart."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "stormonline" }]
+dependencies = ["Pillow==11.3.0"]
+
+[project.urls]
+Homepage = "https://github.com/stormonline/white-coat-heart-pet"
+Issues = "https://github.com/stormonline/white-coat-heart-pet/issues"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
