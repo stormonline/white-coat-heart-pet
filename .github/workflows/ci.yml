@@ -21,3 +21,17 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run tests
         run: python -m unittest discover -s tests -v
+      - name: Install preview build dependencies
+        if: github.ref == 'refs/heads/perf/stability-v2'
+        run: python -m pip install -r requirements-dev.txt
+      - name: Build preview portable EXE
+        if: github.ref == 'refs/heads/perf/stability-v2'
+        shell: pwsh
+        run: .\build.ps1 -Python python
+      - name: Upload unsigned preview
+        if: github.ref == 'refs/heads/perf/stability-v2'
+        uses: actions/upload-artifact@v7
+        with:
+          name: WhiteCoatHeartPet-preview-unsigned
+          path: dist/WhiteCoatHeartPet.exe
+          if-no-files-found: error
