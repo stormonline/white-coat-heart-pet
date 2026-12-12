@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import unittest
 from pathlib import Path
 
@@ -67,9 +68,11 @@ class CharacterPackTests(unittest.TestCase):
         alpha_values = set(prepared.getchannel("A").getdata())
         self.assertLessEqual(alpha_values, {0, 255})
 
+    @unittest.skipUnless(sys.platform == "win32", "requires Windows Tk window attributes")
     def test_desktop_runtime_starts_with_heart_and_switches_interaction(self) -> None:
         pet = DesktopPet()
         pet.root.withdraw()
+        self.assertIsNone(pet.after_id)
         try:
             self.assertEqual(pet.pack.id, "white-coat-heart")
             self.assertEqual(pet.current_animation, "heart")

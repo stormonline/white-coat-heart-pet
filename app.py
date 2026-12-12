@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import ctypes
 import json
+import logging
+import os
 import random
 import sys
 import tkinter as tk
+import tempfile
 import webbrowser
+from collections import OrderedDict
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
@@ -26,6 +30,8 @@ from character_pack import (
 
 TRANSPARENT_COLOR = "#00ff00"
 COLOR_KEY_ALPHA_CUTOFF = 96
+ALPHA_TABLE = tuple(255 if value >= COLOR_KEY_ALPHA_CUTOFF else 0 for value in range(256))
+CACHE_BUDGET = 32 * 1024 * 1024
 SETTINGS_PATH = user_data_root() / "settings.json"
 APP_TITLE = "白袍智仔桌宠"
 APP_VERSION = "1.0.0"
@@ -84,27 +90,44 @@ def enable_dpi_awareness() -> None:
 
 def load_settings() -> dict:
     defaults = {
-        "scale": 100,
-        "always_on_top": True,
-        "character_id": "white-coat-heart",
-        "x": None,
-        "y": None,
-        "ambient": True,
+        "scale": 100, "always_on_top": True, "character_id": "white-coat-heart",
+        "x": None, "y": None, "ambient": True,
     }
     try:
         saved = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-        defaults.update(saved)
-    except Exception:
-        pass
+    except (OSError, ValueError):
+        return defaults
+    if not isinstance(saved, dict):
+        return defaults
+    for key, value in defaults.items():
+        candidate = saved.get(key)
+        if value is None:
+            if type(candidate) is int:
+                defaults[key] = candidate
+        elif type(candidate) is type(value):
+            defaults[key] = candidate
+    defaults["scale"] = min(200, max(60, defaults["scale"]))
     return defaults
 
 
 def save_settings(settings: dict) -> None:
-    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS_PATH.write_text(
-        json.dumps(settings, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    temporary = None
+    try:
+        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=SETTINGS_PATH.parent, delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            json.dump(settings, stream, ensure_ascii=False, indent=2)
+        os.replace(temporary, SETTINGS_PATH)
+    except OSError:
+        logging.exception("无法保存桌宠设置")
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                logging.exception("无法清理临时设置文件")
 
 
 def prepare_color_key_image(image: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -112,9 +135,7 @@ def prepare_color_key_image(image: Image.Image, size: tuple[int, int]) -> Image.
     prepared = image.convert("RGBA")
     if prepared.size != size:
         prepared = prepared.resize(size, Image.Resampling.LANCZOS)
-    alpha = prepared.getchannel("A").point(
-        lambda value: 0 if value < COLOR_KEY_ALPHA_CUTOFF else 255
-    )
+    alpha = prepared.getchannel("A").point(ALPHA_TABLE)
     prepared.putalpha(alpha)
     return prepared
 
@@ -140,16 +161,20 @@ class DesktopPet:
         self.canvas.pack(fill="both", expand=True)
         self.image_item = self.canvas.create_image(0, 0, anchor="nw")
         self.photo: ImageTk.PhotoImage | None = None
-        self.image_cache: dict[tuple[str, int], ImageTk.PhotoImage] = {}
+        self.image_cache: OrderedDict[Path, ImageTk.PhotoImage] = OrderedDict()
+        self.displayed_path: Path | None = None
+        self.failed_frames: set[Path] = set()
         self.after_id: str | None = None
         self.ambient_after_id: str | None = None
         self.animation_token = 0
         self.current_animation = ""
+        self.emote_active = False
         self.frame_index = 0
         self.remaining_loops: int | None = None
         self.interaction_index = 0
         self.drag_origin: tuple[int, int, int, int] | None = None
         self.dragged = False
+        self.double_clicked = False
         self.speech_window: tk.Toplevel | None = None
 
         packs = discover_character_packs()
@@ -209,23 +234,38 @@ class DesktopPet:
         self.root.geometry(f"+{x}+{y}")
 
     def _photo_for(self, path: Path) -> ImageTk.PhotoImage:
-        key = (str(path), self.scale)
-        cached = self.image_cache.get(key)
+        cached = self.image_cache.get(path)
         if cached is not None:
+            self.image_cache.move_to_end(path)
             return cached
+        size = self._scaled_size()
         with Image.open(path) as source:
-            image = prepare_color_key_image(source, self._scaled_size())
+            image = prepare_color_key_image(source, size)
         photo = ImageTk.PhotoImage(image)
-        self.image_cache[key] = photo
+        # Budget decoded pixel bytes; Tk object overhead and the displayed image are extra.
+        capacity = max(1, CACHE_BUDGET // (4 * size[0] * size[1]))
+        while len(self.image_cache) >= capacity:
+            self.image_cache.popitem(last=False)
+        self.image_cache[path] = photo
         return photo
 
     def _display(self, path: Path) -> None:
-        self.photo = self._photo_for(path)
-        self.canvas.itemconfigure(self.image_item, image=self.photo)
+        if path in self.failed_frames:
+            return
+        try:
+            photo = self._photo_for(path)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            self.failed_frames.add(path)
+            logging.exception("无法加载桌宠图片：%s", path)
+            return
+        if photo is not self.photo:
+            self.canvas.itemconfigure(self.image_item, image=photo)
+            self.photo = photo
+        self.displayed_path = path
 
     def _cancel_animation(self) -> None:
         self.animation_token += 1
-        if self.after_id:
+        if self.after_id is not None:
             self.root.after_cancel(self.after_id)
             self.after_id = None
 
@@ -235,6 +275,7 @@ class DesktopPet:
             return
         self._cancel_animation()
         self.current_animation = name
+        self.emote_active = False
         self.frame_index = 0
         self.remaining_loops = loops
         token = self.animation_token
@@ -246,7 +287,10 @@ class DesktopPet:
         if token != self.animation_token:
             return
         animation = self.pack.animations[self.current_animation]
+        self.after_id = None
         self._display(animation.frames[self.frame_index])
+        if len(animation.frames) == 1 and self.remaining_loops is None:
+            return
         delay = animation.durations[self.frame_index]
         self.frame_index += 1
         if self.frame_index >= len(animation.frames):
@@ -254,31 +298,24 @@ class DesktopPet:
             if self.remaining_loops is not None:
                 self.remaining_loops -= 1
                 if self.remaining_loops <= 0:
-                    def restore_default() -> None:
-                        if token == self.animation_token:
-                            self.play_animation(
-                                self.pack.default_animation,
-                                loops=None,
-                            )
-
-                    self.after_id = self.root.after(delay, restore_default)
+                    self.after_id = self.root.after(delay, self._restore_default, token)
                     return
         self.after_id = self.root.after(delay, self._advance_animation, token)
+
+    def _restore_default(self, token: int) -> None:
+        if token == self.animation_token:
+            self.after_id = None
+            self.play_animation(self.pack.default_animation, loops=None)
 
     def show_emote(self, name: str, duration: int = 1600) -> None:
         path = self.pack.emotes.get(name)
         if path is None:
             return
         self._cancel_animation()
+        self.emote_active = True
         self._display(path)
         self.say(SPEECH.get(name, name))
-        token = self.animation_token
-
-        def restore() -> None:
-            if token == self.animation_token:
-                self.play_animation(self.pack.default_animation, loops=None)
-
-        self.after_id = self.root.after(duration, restore)
+        self.after_id = self.root.after(duration, self._restore_default, self.animation_token)
 
     def play_next_interaction(self) -> None:
         sequence = self.pack.interaction_sequence
@@ -296,15 +333,17 @@ class DesktopPet:
             self.show_emote(random.choice(list(self.pack.emotes)))
 
     def _schedule_ambient(self) -> None:
-        if self.ambient_after_id:
+        if self.ambient_after_id is not None:
             self.root.after_cancel(self.ambient_after_id)
+            self.ambient_after_id = None
         if not self.settings.get("ambient", True):
             return
         delay = random.randint(18_000, 36_000)
         self.ambient_after_id = self.root.after(delay, self._ambient_action)
 
     def _ambient_action(self) -> None:
-        if self.current_animation == self.pack.default_animation:
+        self.ambient_after_id = None
+        if self.current_animation == self.pack.default_animation and not self.emote_active:
             choices = [
                 name
                 for name in ("thinking", "look-around", "wave", "dance", "heart-dance")
@@ -370,7 +409,9 @@ class DesktopPet:
         self.root.geometry(f"+{x}+{y}")
 
     def _end_drag(self, _event: tk.Event) -> None:
-        if self.dragged:
+        if self.double_clicked:
+            self.double_clicked = False
+        elif self.dragged:
             self.settings["x"] = self.root.winfo_x()
             self.settings["y"] = self.root.winfo_y()
             save_settings(self.settings)
@@ -379,6 +420,10 @@ class DesktopPet:
         self.drag_origin = None
 
     def _double_click(self, _event: tk.Event) -> None:
+        if "heart" not in self.pack.emotes:
+            return
+        self.double_clicked = True
+        self.drag_origin = None
         self.show_emote("heart", duration=1800)
 
     def _mouse_wheel(self, event: tk.Event) -> None:
@@ -489,9 +534,8 @@ class DesktopPet:
         self._apply_scale()
         self._restore_position()
         save_settings(self.settings)
-        if self.current_animation in self.pack.animations:
-            animation = self.pack.animations[self.current_animation]
-            self._display(animation.frames[min(self.frame_index, len(animation.frames) - 1)])
+        if self.displayed_path is not None:
+            self._display(self.displayed_path)
 
     def set_always_on_top(self, enabled: bool) -> None:
         self.settings["always_on_top"] = enabled
@@ -511,6 +555,8 @@ class DesktopPet:
         self._schedule_ambient()
 
     def switch_pack(self, pack: CharacterPack) -> None:
+        self.failed_frames.clear()
+        self.displayed_path = None
         self.pack = pack
         self.settings["character_id"] = pack.id
         self.settings["scale"] = 100

@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,9 +25,7 @@ def user_data_root() -> Path:
     import os
 
     base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-    path = base / APP_FOLDER
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return base / APP_FOLDER
 
 
 def user_character_root() -> Path:
@@ -81,6 +80,15 @@ def _image_size(path: Path) -> tuple[int, int]:
 
 
 def load_character_pack(folder: Path) -> CharacterPack:
+    try:
+        return _load_character_pack(folder)
+    except CharacterPackError:
+        raise
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError, OverflowError) as exc:
+        raise CharacterPackError(f"角色清单内容无效：{folder.name}") from exc
+
+
+def _load_character_pack(folder: Path) -> CharacterPack:
     folder = folder.resolve()
     manifest_path = folder / MANIFEST_NAME
     if not manifest_path.is_file():
@@ -104,6 +112,13 @@ def load_character_pack(folder: Path) -> CharacterPack:
     if not 64 <= width <= 1024 or not 64 <= height <= 1024:
         raise CharacterPackError("角色画布尺寸必须在 64–1024 像素之间")
 
+    sizes: dict[Path, tuple[int, int]] = {}
+
+    def image_size(path: Path) -> tuple[int, int]:
+        if path not in sizes:
+            sizes[path] = _image_size(path)
+        return sizes[path]
+
     animations: dict[str, Animation] = {}
     for animation_name, spec in payload.get("animations", {}).items():
         frame_values = tuple(str(item) for item in spec.get("frames", []))
@@ -113,7 +128,7 @@ def load_character_pack(folder: Path) -> CharacterPack:
         for frame in frames:
             if not frame.is_file():
                 raise CharacterPackError(f"动作 {animation_name} 缺少图片：{frame.name}")
-            if _image_size(frame) != (width, height):
+            if image_size(frame) != (width, height):
                 raise CharacterPackError(
                     f"图片尺寸不一致：{frame.name}，需要 {width}×{height}"
                 )
@@ -144,7 +159,7 @@ def load_character_pack(folder: Path) -> CharacterPack:
         image_path = _safe_relative(folder, str(relative_path))
         if not image_path.is_file():
             raise CharacterPackError(f"表情 {emote_name} 缺少图片：{image_path.name}")
-        if _image_size(image_path) != (width, height):
+        if image_size(image_path) != (width, height):
             raise CharacterPackError(
                 f"表情尺寸不一致：{image_path.name}，需要 {width}×{height}"
             )
@@ -175,7 +190,7 @@ def discover_character_packs() -> list[CharacterPack]:
     for root in roots:
         if not root.is_dir():
             continue
-        for folder in sorted(path for path in root.iterdir() if path.is_dir()):
+        for folder in sorted(path for path in root.iterdir() if path.is_dir() and not path.name.startswith(".")):
             try:
                 pack = load_character_pack(folder)
             except CharacterPackError:
@@ -184,19 +199,56 @@ def discover_character_packs() -> list[CharacterPack]:
     return sorted(packs.values(), key=lambda item: item.name.casefold())
 
 
+def _install_pack(requested_id: str, populate) -> CharacterPack:
+    try:
+        root = user_character_root()
+        used = {pack.id for pack in discover_character_packs()}
+        pack_id = requested_id
+        suffix = 2
+        while pack_id in used or (root / pack_id).exists():
+            tail = f"-{suffix}"
+            pack_id = requested_id[:64 - len(tail)] + tail
+            suffix += 1
+
+        with tempfile.TemporaryDirectory(prefix=".staging-", dir=root) as stage:
+            draft = Path(stage) / "pack"
+            populate(draft, pack_id)
+            pack = load_character_pack(draft)
+            frames = {path for action in pack.animations.values() for path in action.frames}
+            for path in frames.union(pack.emotes.values()):
+                try:
+                    with Image.open(path) as image:
+                        image.load()
+                except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                    raise CharacterPackError(f"无法解码图片：{path.name}") from exc
+            destination = root / pack_id
+            draft.rename(destination)
+        return load_character_pack(destination)
+    except OSError as exc:
+        raise CharacterPackError(f"无法安装角色包：{exc}") from exc
+
+
 def import_character_pack(source_folder: Path) -> CharacterPack:
     source = source_folder.resolve()
     pack = load_character_pack(source)
-    destination = user_character_root() / pack.id
-    if destination.exists():
-        destination = user_character_root() / f"{pack.id}-{int(time.time())}"
-    shutil.copytree(source, destination)
-    return load_character_pack(destination)
+
+    def populate(destination: Path, pack_id: str) -> None:
+        if any(path.is_symlink() for path in source.rglob("*")):
+            raise CharacterPackError("角色包须包含实际文件，请先将符号链接替换为原文件")
+        shutil.copytree(source, destination)
+        manifest = destination / MANIFEST_NAME
+        payload = json.loads((source / MANIFEST_NAME).read_text(encoding="utf-8"))
+        payload["id"] = pack_id
+        manifest.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return _install_pack(pack.id, populate)
 
 
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return slug or f"custom-pet-{int(time.time())}"
+    if len(slug) == 1:
+        return f"pet-{slug}"
+    return slug[:64] or f"custom-pet-{int(time.time())}"
 
 
 def create_pack_from_images(name: str, image_paths: Iterable[Path]) -> CharacterPack:
@@ -204,21 +256,21 @@ def create_pack_from_images(name: str, image_paths: Iterable[Path]) -> Character
     if not images:
         raise CharacterPackError("至少需要选择一张 PNG/WebP 图片")
 
-    pack_id = _slugify(name)
-    destination = user_character_root() / pack_id
-    if destination.exists():
-        destination = user_character_root() / f"{pack_id}-{int(time.time())}"
-        pack_id = destination.name
+    return _install_pack(
+        _slugify(name), lambda destination, pack_id: _write_pack(destination, pack_id, name, images)
+    )
+
+
+def _write_pack(destination: Path, pack_id: str, name: str, images: list[Path]) -> None:
     frames_dir = destination / "animations" / "idle"
-    emotes_dir = destination / "emotes"
     frames_dir.mkdir(parents=True)
-    emotes_dir.mkdir(parents=True)
 
     frame_values: list[str] = []
     emote_values: dict[str, str] = {}
     for index, source in enumerate(images):
         try:
-            image = Image.open(source).convert("RGBA")
+            with Image.open(source) as original:
+                image = original.convert("RGBA")
         except Exception as exc:
             raise CharacterPackError(f"无法读取图片：{source}") from exc
         image.thumbnail((176, 194), Image.Resampling.LANCZOS)
@@ -232,9 +284,7 @@ def create_pack_from_images(name: str, image_paths: Iterable[Path]) -> Character
         relative = f"animations/idle/{frame_name}"
         frame_values.append(relative)
         emote_name = f"表情 {index + 1}"
-        emote_path = emotes_dir / frame_name
-        shutil.copy2(frame_path, emote_path)
-        emote_values[emote_name] = f"emotes/{frame_name}"
+        emote_values[emote_name] = relative
 
     manifest = {
         "formatVersion": 1,
@@ -256,4 +306,3 @@ def create_pack_from_images(name: str, image_paths: Iterable[Path]) -> Character
         json.dumps(manifest, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    return load_character_pack(destination)
